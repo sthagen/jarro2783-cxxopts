@@ -44,6 +44,64 @@ class Argv {
   int m_argc;
 };
 
+TEST_CASE("Distinct option names do not share parsed values", "[options][identity]")
+{
+  cxxopts::Options options("tester");
+  options.add_options()
+    ("s,file,source", "One file", cxxopts::value<std::string>())
+    ("files", "Other files", cxxopts::value<std::string>());
+
+  SECTION("Long names")
+  {
+    Argv argv({"tester", "--file", "first", "--files", "second"});
+    const auto result = options.parse(argv.argc(), argv.argv());
+    CHECK(result["file"].as<std::string>() == "first");
+    CHECK(result["files"].as<std::string>() == "second");
+    CHECK(result.count("file") == 1);
+    CHECK(result.count("files") == 1);
+    CHECK(result["s"].as<std::string>() == "first");
+    CHECK(result["source"].as<std::string>() == "first");
+  }
+
+  SECTION("Short and additional long aliases")
+  {
+    Argv argv({"tester", "-s", "first", "--source", "updated", "--files", "second"});
+    const auto result = options.parse(argv.argc(), argv.argv());
+    CHECK(result["file"].as<std::string>() == "updated");
+    CHECK(result["files"].as<std::string>() == "second");
+    CHECK(result.count("s") == 2);
+    CHECK(result.count("source") == 2);
+    CHECK(result.count("files") == 1);
+  }
+}
+
+TEST_CASE("Distinct option names keep independent defaults", "[default][identity]")
+{
+  cxxopts::Options options("tester");
+  options.add_options()
+    ("s,file", "One file", cxxopts::value<std::string>()->default_value("first"))
+    ("files", "Other files", cxxopts::value<std::string>()->default_value("second"));
+  Argv argv({"tester"});
+  const auto result = options.parse(argv.argc(), argv.argv());
+  CHECK(result["file"].as<std::string>() == "first");
+  CHECK(result["files"].as<std::string>() == "second");
+  CHECK(result.count("file") == 0);
+  CHECK(result.count("files") == 0);
+  CHECK(result.defaults().size() == 2);
+}
+
+TEST_CASE("Distinct option names keep independent value types", "[options][identity]")
+{
+  cxxopts::Options options("tester");
+  options.add_options()
+    ("s,file", "One file", cxxopts::value<std::string>())
+    ("files", "File count", cxxopts::value<int>());
+  Argv argv({"tester", "--file", "input.txt", "--files", "3"});
+  const auto result = options.parse(argv.argc(), argv.argv());
+  CHECK(result["file"].as<std::string>() == "input.txt");
+  CHECK(result["files"].as<int>() == 3);
+}
+
 TEST_CASE("Basic options", "[options]")
 {
 
@@ -152,6 +210,8 @@ TEST_CASE("Short options", "[options]")
   CHECK(result["c"].as<std::string>() == "foo=something");
 
   REQUIRE_THROWS_AS(options.add_options()("", "nothing option"),
+    cxxopts::exceptions::invalid_option_format);
+  REQUIRE_THROWS_AS(options.add_options()(" d,delta", "leading space"),
     cxxopts::exceptions::invalid_option_format);
 }
 
@@ -680,6 +740,41 @@ TEST_CASE("Boolean without implicit value", "[implicit]")
     auto result = options.parse(argc, argv);
     CHECK(result.count("bool") == 1);
     CHECK(result["bool"].as<bool>() == false);
+  }
+}
+
+TEST_CASE("Boolean spellings", "[boolean]")
+{
+  const char* truthy[] = {"t", "T", "true", "True", "1"};
+  const char* falsy[]  = {"f", "F", "false", "False", "0"};
+  for (const auto* text : truthy)
+  {
+    INFO(text);
+    cxxopts::Options options("boolean");
+    options.add_options()("bool", "Boolean",
+                          cxxopts::value<bool>()->no_implicit_value());
+    Argv argv{"boolean", "--bool", text};
+    CHECK(options.parse(argv.argc(), argv.argv())["bool"].as<bool>());
+  }
+  for (const auto* text : falsy)
+  {
+    INFO(text);
+    cxxopts::Options options("boolean");
+    options.add_options()("bool", "Boolean",
+                          cxxopts::value<bool>()->no_implicit_value());
+    Argv argv{"boolean", "--bool", text};
+    CHECK_FALSE(options.parse(argv.argc(), argv.argv())["bool"].as<bool>());
+  }
+  for (const auto* text :
+       {"", "tr", "fa", "truex", "falsex", "TRUE", "FALSE", "2"})
+  {
+    INFO(text);
+    cxxopts::Options options("boolean");
+    options.add_options()("bool", "Boolean",
+                          cxxopts::value<bool>()->no_implicit_value());
+    Argv argv{"boolean", "--bool", text};
+    CHECK_THROWS_AS(options.parse(argv.argc(), argv.argv()),
+                    cxxopts::exceptions::incorrect_argument_type);
   }
 }
 

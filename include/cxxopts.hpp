@@ -668,7 +668,7 @@ inline bool IsTrueText(const std::string &text)
   if (*pdata == 't' || *pdata == 'T')
   {
     pdata += 1;
-    if (strncmp(pdata, "rue\0", 4) == 0)
+    if (*pdata == '\0' || strncmp(pdata, "rue\0", 4) == 0)
     {
       return true;
     }
@@ -686,7 +686,7 @@ inline bool IsFalseText(const std::string &text)
   if (*pdata == 'f' || *pdata == 'F')
   {
     pdata += 1;
-    if (strncmp(pdata, "alse\0", 5) == 0)
+    if (*pdata == '\0' || strncmp(pdata, "alse\0", 5) == 0)
     {
       return true;
     }
@@ -722,7 +722,11 @@ inline OptionNames split_option_names(const std::string &text)
 
   while (token_start_pos < length) {
     const auto &npos = std::string::npos;
-    auto next_non_space_pos = text.find_first_not_of(' ', token_start_pos);
+    // Only a name after a comma may be preceded by spaces, as in the regex
+    // parser.
+    auto next_non_space_pos = token_start_pos == 0
+      ? token_start_pos
+      : text.find_first_not_of(' ', token_start_pos);
     if (next_non_space_pos == npos) {
       throw_or_mimic<exceptions::invalid_option_format>(text);
     }
@@ -1555,7 +1559,7 @@ class OptionDetails
   , m_value(std::move(val))
   , m_count(0)
   {
-    m_hash = std::hash<std::string>{}(first_long_name() + m_short);
+    m_hash = std::hash<std::string>{}(essential_name());
   }
 
   OptionDetails(const OptionDetails& rhs)
